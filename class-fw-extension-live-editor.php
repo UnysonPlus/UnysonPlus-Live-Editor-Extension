@@ -83,6 +83,10 @@ class FW_Extension_Live_Editor extends FW_Extension {
 		// Working together (roadmap 7i): comments pinned to elements, presence, staging copies.
 		require_once dirname( __FILE__ ) . '/includes/class-fw-le-collab.php';
 		FW_LE_Collab::init( $this );
+		require_once dirname( __FILE__ ) . '/includes/class-fw-le-classes.php';
+		FW_LE_Classes::init();
+		require_once dirname( __FILE__ ) . '/includes/class-fw-le-checklist.php';
+		FW_LE_Checklist::init();
 
 		// The Asset Optimizer must stand down while the editor renders. Its UI is
 		// drawn by JavaScript after load, so none of the class names it styles are
@@ -838,6 +842,28 @@ class FW_Extension_Live_Editor extends FW_Extension {
 		);
 		wp_localize_script( 'fw-live-editor-collab', '_fwLeCollab', FW_LE_Collab::config( $post ) + array( 'moderate' => current_user_can( 'edit_others_posts' ) ) );
 
+		// "Get started" checklist (roadmap 8i): what a new site still needs, ticked off from the site itself.
+		if ( current_user_can( 'edit_theme_options' ) ) {
+			wp_enqueue_script(
+				'fw-live-editor-checklist',
+				fw_min_uri( $this->get_declared_URI( '/static/js/live-editor-checklist.js' ) ),
+				array( 'fw-live-editor' ),
+				$this->asset_ver( '/static/js/live-editor-checklist.js' ),
+				true
+			);
+		}
+
+		// Classes panel (roadmap 8f): named styles on the selected element, edited live; extends fwLiveEditor.
+		if ( function_exists( 'unysonplus_get_style_classes' ) ) {
+			wp_enqueue_script(
+				'fw-live-editor-classes',
+				fw_min_uri( $this->get_declared_URI( '/static/js/live-editor-classes.js' ) ),
+				array( 'fw-live-editor' ),
+				$this->asset_ver( '/static/js/live-editor-classes.js' ),
+				true
+			);
+		}
+
 		// The Animate workspace (Animation Creator A2): page timelines made in the Live Editor itself. Needs the
 		// Animation Engine (its runtime plays them and its page-timelines module stores them).
 		if ( function_exists( 'upw_page_timelines_save' ) ) {
@@ -875,6 +901,9 @@ class FW_Extension_Live_Editor extends FW_Extension {
 
 		wp_localize_script( 'fw-live-editor', '_fwLiveEditor', array(
 			'postId'   => (int) $post->ID,
+			// The screen-size map (breakpoints.php): Fit's device tab is the tier its real width falls in.
+			'breakpoints' => function_exists( 'fw_breakpoints_js' ) ? fw_breakpoints_js() : array(),
+			'moreSizes'   => function_exists( 'fw_breakpoints_more_enabled' ) && fw_breakpoints_more_enabled(),
 			'version'  => $this->manifest->get_version(),
 			// Auto-open the diagnostics HUD when the boot URL carries ?fw-le-debug.
 			'debug'    => (bool) FW_Request::GET( 'fw-le-debug' ),

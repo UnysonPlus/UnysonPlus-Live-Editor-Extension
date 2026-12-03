@@ -158,8 +158,9 @@
 
 	// Preview device → the responsive_hide ("Hide on") key that hides at that
 	// breakpoint, plus a human label for the eye's tooltip.
-	var DEVICE_HIDE  = { desktop: 'hide-md', tablet: 'hide-sm', mobile: 'hide-xs' };
-	var DEVICE_LABEL = { desktop: 'Desktop', tablet: 'Tablet', mobile: 'Mobile' };
+	// "Hide on" keeps three ranges; the extra preview sizes (8e) fall inside them.
+	var DEVICE_HIDE  = { desktop: 'hide-md', fullhd: 'hide-md', wide: 'hide-md', large: 'hide-md', laptop: 'hide-md', tablet: 'hide-sm', landscape: 'hide-xs', mobile: 'hide-xs' };
+	var DEVICE_LABEL = { desktop: 'Desktop', fullhd: 'Desktop', wide: 'Desktop', large: 'Desktop', laptop: 'Desktop', tablet: 'Tablet', landscape: 'Mobile', mobile: 'Mobile' };
 
 	/** Is `meta` hidden on `device`? Reads the responsive_hide map ({hide-md:true}). */
 	function hiddenOnDevice( meta, device ) {
@@ -294,6 +295,82 @@
 
 		/* ---- messaging -------------------------------------------------- */
 
+		/** Classes panel (8f), "where it comes from": for the selected element, which rule sets each common property,
+		 *  named by its source (a class, a preset, the element's own settings, the theme). Reads the page's own
+		 *  stylesheets (cross-origin ones are skipped), picks the winner by !important, specificity and order. */
+		classOrigins: function ( id ) {
+			var item = document.querySelector( '[data-fw-item-id="' + id + '"]' );
+			if ( ! item ) { return []; }
+			var el = item;
+			if ( ! /(^|\s)(c-|boxp-|btn-|iconb-|imgs-|section--)/.test( el.className || '' ) ) {
+				el = item.querySelector( '[class*="c-"], [class*="boxp-"], .btn, [class*="iconb-"], [class*="imgs-"]' ) || item;
+			}
+			var PROPS = [ 'color', 'background-color', 'background-image', 'padding-top', 'padding-left', 'margin-top', 'margin-bottom', 'border-top-width', 'border-top-color', 'border-top-left-radius', 'box-shadow', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'max-width', 'opacity' ];
+			var SHORT = { 'padding-top': 'padding', 'padding-left': 'padding', 'margin-top': 'margin', 'margin-bottom': 'margin', 'border-top-width': 'border-width', 'border-top-color': 'border-color', 'border-top-left-radius': 'border-radius', 'background-image': 'background' };
+			var spec = function ( sel ) {
+				var s = sel.replace( /::?[a-z-]+\([^)]*\)/g, '' );
+				var a = ( s.match( /#[\w-]+/g ) || [] ).length;
+				var b = ( s.match( /\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g ) || [] ).length;
+				var c = ( s.replace( /[#.:][\w-]+|\[[^\]]+\]/g, ' ' ).match( /(^|[\s>+~])[a-z][\w-]*/gi ) || [] ).length;
+				return a * 10000 + b * 100 + c;
+			};
+			var source = function ( sel, sheet ) {
+				var m;
+				if ( ( m = sel.match( /\.c-([a-z0-9-]+)(?![\s\S]*\.c-)/ ) ) ) { return { kind: 'class', name: m[ 1 ] }; }
+				if ( ( m = sel.match( /\.boxp-([a-z0-9_-]+)/ ) ) ) { return { kind: 'preset', label: 'Box preset', name: m[ 1 ] }; }
+				if ( ( m = sel.match( /\.btn-(?!outline)([a-z0-9_-]+)/ ) ) ) { return { kind: 'preset', label: 'Button preset', name: m[ 1 ] }; }
+				if ( ( m = sel.match( /\.iconb-([a-z0-9_-]+)/ ) ) ) { return { kind: 'preset', label: 'Icon badge preset', name: m[ 1 ] }; }
+				if ( ( m = sel.match( /\.imgs-([a-z0-9_-]+)/ ) ) ) { return { kind: 'preset', label: 'Image style', name: m[ 1 ] }; }
+				if ( ( m = sel.match( /\.section--(?!gap|cw|cols|rev)([a-z0-9_-]+)/ ) ) ) { return { kind: 'preset', label: 'Section style', name: m[ 1 ] }; }
+				if ( /\.(fx-|u[0-9a-f]{6,}|fw-mode-)/.test( sel ) ) { return { kind: 'own', label: 'This element’s settings' }; }
+				var href = ( sheet && sheet.href ) || '';
+				if ( /presets-[0-9a-f]+\.css|unysonplus-generated/.test( href ) ) { return { kind: 'theme', label: 'Theme Settings' }; }
+				return { kind: 'theme', label: href ? 'Theme / plugin CSS' : 'Page CSS' };
+			};
+			var best = {}, order = 0;
+			var visit = function ( rules, sheet ) {
+				for ( var i = 0; i < rules.length; i++ ) {
+					var r = rules[ i ];
+					if ( r.cssRules && ! r.selectorText ) { // @media / @supports
+						if ( ! r.media || window.matchMedia( r.media.mediaText ).matches ) { try { visit( r.cssRules, sheet ); } catch ( e ) {} }
+						continue;
+					}
+					if ( ! r.selectorText || ! r.style ) { continue; }
+					var parts = r.selectorText.split( ',' ), hit = null;
+					for ( var k = 0; k < parts.length; k++ ) {
+						try { if ( el.matches( parts[ k ].trim() ) ) { if ( ! hit || spec( parts[ k ] ) > spec( hit ) ) { hit = parts[ k ].trim(); } } } catch ( e ) {}
+					}
+					if ( ! hit ) { continue; }
+					order++;
+					for ( var p = 0; p < PROPS.length; p++ ) {
+						var name = PROPS[ p ], val = r.style.getPropertyValue( name ), pname = name;
+						// A shorthand holding var() leaves its longhands empty: read the shorthand then.
+						if ( ! val && SHORT[ name ] ) { val = r.style.getPropertyValue( SHORT[ name ] ); pname = SHORT[ name ]; }
+						if ( ! val ) { continue; }
+						var imp = r.style.getPropertyPriority( pname ) === 'important';
+						var score = ( imp ? 1e9 : 0 ) + spec( hit ) * 1e4 + order;
+						if ( ! best[ name ] || score >= best[ name ].score ) { best[ name ] = { score: score, sel: hit, sheet: sheet }; }
+					}
+				}
+			};
+			for ( var si = 0; si < document.styleSheets.length; si++ ) {
+				var sh = document.styleSheets[ si ];
+				if ( sh.ownerNode && /^fw-live-editor-frame/.test( sh.ownerNode.id || '' ) ) { continue; }
+				try { visit( sh.cssRules, sh ); } catch ( e ) { /* cross-origin */ }
+			}
+			var cs = window.getComputedStyle( el ), out = [], seen = {};
+			PROPS.forEach( function ( name ) {
+				var label = SHORT[ name ] || name;
+				if ( seen[ label ] ) { return; }
+				var b = best[ name ];
+				if ( el.style && el.style.getPropertyValue( name ) ) { b = { sel: 'style', inline: true }; }
+				if ( ! b ) { return; }
+				seen[ label ] = 1;
+				out.push( { prop: label, value: cs.getPropertyValue( name ), selector: b.sel, from: b.inline ? { kind: 'own', label: 'This element’s settings' } : source( b.sel, b.sheet ) } );
+			} );
+			return out;
+		},
+
 		toShell: function ( type, payload ) {
 			if ( window.parent && window.parent !== window ) {
 				if ( type !== 'diag' ) { this.log( 'send → shell', type ); } // diag: high-frequency poll
@@ -370,6 +447,14 @@
 			} else if ( data.type === 'collab-presence' ) {
 				this.collabUsers = ( data.payload && data.payload.users ) || [];
 				this.drawCollab();
+			} else if ( data.type === 'class-css' ) {
+				// Classes panel (8f): the class CSS while it is being edited, ahead of the saved stylesheet.
+				var cst = document.getElementById( 'fw-le-class-css' );
+				if ( ! cst ) { cst = document.createElement( 'style' ); cst.id = 'fw-le-class-css'; document.head.appendChild( cst ); }
+				cst.textContent = String( ( data.payload && data.payload.css ) || '' );
+				window.setTimeout( this.reflow ? this.reflow.bind( this ) : function () {}, 30 );
+			} else if ( data.type === 'class-origins' ) {
+				this.toShell( 'class-origins', { id: data.payload && data.payload.id, list: this.classOrigins( data.payload && data.payload.id ) } );
 			} else if ( data.type === 'toggle-wireframe' ) {
 				this.applyWireframe( data.payload && data.payload.on );
 			} else if ( data.type === 'contrast' ) {

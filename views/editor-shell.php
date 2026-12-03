@@ -88,16 +88,46 @@ nocache_headers();
 			</div>
 
 			<div class="fw-le-toolbar__group fw-le-toolbar__group--center">
+				<?php
+				/* Preview devices (roadmap 8e): Fit fills the canvas (the default; the option tabs follow the tier its
+				 * real width falls in), then one fixed frame per screen size this site edits (breakpoints.php):
+				 * Full HD 1920 / Wide 1440 with More Screen Sizes, Large desktop 1280, Desktop 1024, Tablet 768,
+				 * Phone landscape 667 with More Screen Sizes, Phone 375. A frame wider than the canvas is zoomed to fit. */
+				$fw_le_active  = function_exists( 'fw_breakpoints_active' ) ? fw_breakpoints_active() : array( 'base', 'md', 'lg', 'xl' );
+				$fw_le_devices = array(
+					array( 'desktop',   '',     0,    'editor-expand', '', __( 'Fit the window', 'fw' ) ),
+					array( 'fullhd',    'xxxl', 1920, 'desktop',    'HD', __( 'Full HD (1920px)', 'fw' ) ),
+					array( 'wide',      'xxl',  1440, 'desktop',    'W',  __( 'Wide (1440px)', 'fw' ) ),
+					array( 'large',     'xl',   1280, 'desktop',    'L',  __( 'Large desktop (1280px)', 'fw' ) ),
+					array( 'laptop',    'lg',   1024, 'laptop',     '',   __( 'Desktop (1024px)', 'fw' ) ),
+					array( 'tablet',    'md',   768,  'tablet',     '',   __( 'Tablet (768px)', 'fw' ) ),
+					array( 'landscape', 'sm',   667,  'smartphone', '',   __( 'Phone landscape (667px)', 'fw' ) ),
+					array( 'mobile',    'base', 375,  'smartphone', '',   __( 'Phone (375px)', 'fw' ) ),
+				);
+				?>
 				<div id="fw-le-devices" class="fw-le-devices" role="group" aria-label="<?php echo esc_attr__( 'Preview device', 'fw' ); ?>">
-					<button type="button" class="fw-le-device is-active" data-device="desktop" title="<?php echo esc_attr__( 'Desktop', 'fw' ); ?>">
-						<span class="dashicons dashicons-desktop"></span>
-					</button>
-					<button type="button" class="fw-le-device" data-device="tablet" title="<?php echo esc_attr__( 'Tablet', 'fw' ); ?>">
-						<span class="dashicons dashicons-tablet"></span>
-					</button>
-					<button type="button" class="fw-le-device" data-device="mobile" title="<?php echo esc_attr__( 'Mobile', 'fw' ); ?>">
-						<span class="dashicons dashicons-smartphone"></span>
-					</button>
+					<?php
+					$fw_le_btn = function ( $d, $in_menu ) {
+						?>
+						<button type="button" class="fw-le-device<?php echo $d[0] === 'desktop' && ! $in_menu ? ' is-active' : ''; ?><?php echo $in_menu ? ' fw-le-device--menu' : ''; ?>" data-device="<?php echo esc_attr( $d[0] ); ?>" data-tier="<?php echo esc_attr( $d[1] ); ?>" data-width="<?php echo (int) $d[2]; ?>" title="<?php echo esc_attr( $d[5] ); ?>"<?php echo $in_menu ? ' role="menuitemradio"' : ' aria-label="' . esc_attr( $d[5] ) . '"'; ?>>
+							<span class="dashicons dashicons-<?php echo esc_attr( $d[3] ); ?><?php echo $d[0] === 'landscape' ? ' fw-le-device__turned' : ''; ?>"></span><?php if ( $d[4] !== '' && ! $in_menu ) : ?><small class="fw-le-device__badge" aria-hidden="true"><?php echo esc_html( $d[4] ); ?></small><?php endif; ?><?php if ( $in_menu ) : ?><span class="fw-le-device__label"><?php echo esc_html( $d[5] ); ?></span><?php endif; ?>
+						</button>
+						<?php
+					};
+					// The row keeps Fit / Tablet / Phone; every size this site edits is in the Screen sizes menu.
+					foreach ( $fw_le_devices as $d ) {
+						if ( in_array( $d[0], array( 'desktop', 'tablet', 'mobile' ), true ) ) { $fw_le_btn( $d, false ); }
+					}
+					?>
+					<span class="fw-le-devices__more">
+						<button type="button" class="fw-le-devices__toggle" aria-haspopup="menu" aria-expanded="false" title="<?php echo esc_attr__( 'Screen sizes', 'fw' ); ?>" aria-label="<?php echo esc_attr__( 'Screen sizes', 'fw' ); ?>"><span class="dashicons dashicons-arrow-down-alt2"></span></button>
+						<span class="fw-le-devices__menu" role="menu" hidden>
+							<?php foreach ( $fw_le_devices as $d ) {
+								if ( $d[0] === 'desktop' || ( $d[1] !== '' && ! in_array( $d[1], $fw_le_active, true ) ) ) { continue; }
+								$fw_le_btn( $d, true );
+							} ?>
+						</span>
+					</span>
 				</div>
 				<?php /* Edit / Preview: Edit keeps the page still so it is easy to select and change; Preview
 				 * plays it exactly as a visitor sees it (every animation, scroll effect and hover), with the

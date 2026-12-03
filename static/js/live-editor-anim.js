@@ -41,6 +41,25 @@
 		{ v: 'scroll', label: 'Scroll', hint: 'The scroll position is the playhead: it plays forward as you scroll down and back as you scroll up' },
 	];
 	var DEVICES = [ { v: 'desktop', label: 'Desktop' }, { v: 'tablet', label: 'Tablet' }, { v: 'phone', label: 'Phone' } ];
+	// More Screen Sizes (8e): Wide (1400px+) is its own box and Desktop means 992-1399px. Stored as `desktop` when
+	// both are ticked (992px and up, as before), `desktop-only` or `wide` when one is.
+	var MORE_SIZES = !! ( window._fwLiveEditor && window._fwLiveEditor.moreSizes );
+	if ( MORE_SIZES ) { DEVICES = [ { v: 'wide', label: 'Wide (1400px+)' }, { v: 'desktop', label: 'Desktop (992-1399px)' }, { v: 'tablet', label: 'Tablet' }, { v: 'phone', label: 'Phone' } ]; }
+	/** Stored runsOn -> the ticked boxes. */
+	function runsBoxes( runs ) {
+		runs = runs || [ 'desktop', 'tablet', 'phone' ];
+		var out = runs.filter( function ( d ) { return d === 'tablet' || d === 'phone'; } );
+		if ( runs.indexOf( 'desktop' ) >= 0 || runs.indexOf( 'desktop-only' ) >= 0 ) { out.push( 'desktop' ); }
+		if ( MORE_SIZES && ( runs.indexOf( 'desktop' ) >= 0 || runs.indexOf( 'wide' ) >= 0 ) ) { out.push( 'wide' ); }
+		return out;
+	}
+	/** Ticked boxes -> stored runsOn (null = everywhere). */
+	function runsStore( on ) {
+		var desk = on.indexOf( 'desktop' ) >= 0, wide = MORE_SIZES ? on.indexOf( 'wide' ) >= 0 : desk;
+		var out = desk && wide ? [ 'desktop' ] : desk ? [ 'desktop-only' ] : wide ? [ 'wide' ] : [];
+		on.forEach( function ( d ) { if ( d === 'tablet' || d === 'phone' ) { out.push( d ); } } );
+		return ( out.length === 3 && out[ 0 ] === 'desktop' ) ? null : out;
+	}
 	var EASE_CSS = cfg.easeCss || {};
 	var CURVES = cfg.animCurves || [];
 	var DEF_EASE = EASE_CSS.soft_land ? 'soft_land' : 'out';
@@ -163,7 +182,7 @@
 				tl = by[ id ] = { id: id, name: at( r, 'timeline' ) || 'Page timeline', duration: nv( at( r, 'length' ) ) || 2, trigger: trig, tracks: [] };
 				if ( nv( at( r, 'repeat' ) ) ) { tl.repeat = nv( at( r, 'repeat' ) ); }
 				if ( at( r, 'yoyo' ) === 'yes' ) { tl.yoyo = true; }
-				var runs = at( r, 'runs_on' ).split( /[\s;|]+/ ).filter( function ( d ) { return /^(desktop|tablet|phone)$/.test( d ); } );
+				var runs = at( r, 'runs_on' ).split( /[\s;|]+/ ).filter( function ( d ) { return /^(desktop|desktop-only|wide|tablet|phone)$/.test( d ); } );
 				if ( runs.length ) { tl.runsOn = runs; }
 				order.push( id );
 			}
@@ -518,7 +537,7 @@
 				h += '<label class="fw-le-anim-check fw-le-anim-site"><input type="checkbox" data-site' + ( tl.site ? ' checked' : '' ) + ( allClass || tl.site ? '' : ' disabled' ) + '> ' + esc( L( 'animSite', 'Use on every page' ) ) + '</label>';
 				h += '<p class="fw-le-anim-note">' + esc( tl.site ? L( 'animSiteOn', 'Site-wide: it plays on every page of the site that has these classes, and changes here change it everywhere.' ) : allClass ? L( 'animSiteCan', 'Every track is a class track, so it can play on every page.' ) : L( 'animSiteNo', 'Only a timeline made of class tracks (Animate every “.class”) can play on every page.' ) ) + '</p>';
 			}
-			var runs = tl.runsOn || [ 'desktop', 'tablet', 'phone' ];
+			var runs = runsBoxes( tl.runsOn );
 			h += '<fieldset class="fw-le-anim-devices"><legend>' + esc( L( 'animRunsOn', 'Runs on' ) ) + '</legend>' + DEVICES.map( function ( d ) { return '<label><input type="checkbox" data-dev="' + d.v + '"' + ( runs.indexOf( d.v ) >= 0 ? ' checked' : '' ) + '> ' + esc( d.label ) + '</label>'; } ).join( '' ) + '</fieldset>';
 			if ( ! runs.length ) { h += '<p class="fw-le-anim-note is-warn">' + esc( L( 'animNoDevice', 'It runs on no device: tick at least one.' ) ) + '</p>'; }
 			var me2 = this, away = tl.tracks.filter( function ( tr ) { return ! me2.present( tr ); } );
@@ -655,7 +674,8 @@
 			} );
 			$p.on( 'change', '[data-dev]', function () {
 				var tl = self.active(), on = $p.find( '[data-dev]:checked' ).map( function () { return this.getAttribute( 'data-dev' ); } ).get();
-				self.commit( function () { if ( on.length === 3 ) { delete tl.runsOn; } else { tl.runsOn = on; } } );
+				var st = runsStore( on );
+				self.commit( function () { if ( ! st ) { delete tl.runsOn; } else { tl.runsOn = st; } } );
 			} );
 			$p.on( 'change', '[data-cl]', function () {
 				var k = this.getAttribute( 'data-cl' ), el = this, tr = self.trackFor( String( app.selectedId ) ), tl = self.active();

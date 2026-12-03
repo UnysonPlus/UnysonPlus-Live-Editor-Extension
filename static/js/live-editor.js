@@ -93,7 +93,12 @@
 
 	// Preview device → the responsive_hide choice key ("Hide on") that hides at
 	// that breakpoint. The eye toggles the key for whichever device is previewed.
-	var DEVICE_HIDE = { desktop: 'hide-md', tablet: 'hide-sm', mobile: 'hide-xs' };
+	// "Hide on" keeps its three ranges (phone < 768, tablet 768-991, desktop >= 992), so the extra preview sizes fall
+	// inside them: Phone landscape with Phone, Desktop / Large / Wide / Full HD with Desktop.
+	var DEVICE_HIDE = { desktop: 'hide-md', fullhd: 'hide-md', wide: 'hide-md', large: 'hide-md', laptop: 'hide-md', tablet: 'hide-sm', landscape: 'hide-xs', mobile: 'hide-xs' };
+	// Preview device -> the option tabs' device slug (fw-device-tabs.js): the tier that frame shows.
+	var DEVICE_TAB = { fullhd: 'xxxl', wide: 'xxl', large: 'xl', laptop: 'lg', tablet: 'md', landscape: 'sml', mobile: 'sm' };
+	var TIER_TO_TAB = { base: 'sm', sm: 'sml', md: 'md', lg: 'lg', xl: 'xl', xxl: 'xxl', xxxl: 'xxxl' };
 
 	// Shared copy/paste clipboard (localStorage) — interops with the backend
 	// builder, which reads/writes the same key + shape ({ v, item }).
@@ -347,6 +352,26 @@
 			var self = this;
 			$( '#fw-le-devices' ).on( 'click', '.fw-le-device', function () {
 				self.setDevice( this.getAttribute( 'data-device' ) );
+				self.deviceMenu( false );
+			} );
+			// The Screen sizes menu (every preview size this site has; 8e).
+			$( '#fw-le-devices' ).on( 'click', '.fw-le-devices__toggle', function ( e ) {
+				e.stopPropagation();
+				self.deviceMenu( $( '.fw-le-devices__menu' ).prop( 'hidden' ) );
+			} );
+			$( document ).on( 'click keydown', function ( e ) {
+				if ( e.type === 'keydown' && e.key !== 'Escape' ) { return; }
+				if ( e.type === 'click' && $( e.target ).closest( '.fw-le-devices__more' ).length ) { return; }
+				self.deviceMenu( false );
+			} );
+			// A device tab clicked in an option (fw-device-tabs.js) moves the canvas to that size's frame.
+			$( document ).on( 'fw:device-tab', function ( e, tab ) {
+				var dev = null;
+				$.each( DEVICE_TAB, function ( d, t ) { if ( t === tab ) { dev = d; } } );
+				if ( dev && dev !== self.device && $( '#fw-le-devices .fw-le-device[data-device="' + dev + '"]' ).length ) {
+					if ( self.device === 'desktop' && self.deviceTab() === tab ) { return; } // Fit already shows it
+					self.setDevice( dev, tab );
+				}
 			} );
 			$( '#fw-le-modes' ).on( 'click', '.fw-le-mode[data-mode]', function () {
 				if ( this.getAttribute( 'data-mode' ) === 'preview' ) { self.playId = null; self.lastPlayId = self.selectedId || null; }
@@ -533,6 +558,9 @@
 				case 'collab-comment':
 				case 'collab-open-thread':
 					if ( window.fwLeCollab ) { window.fwLeCollab.onFrame( data.type, data.payload ); }
+					break;
+				case 'class-origins':
+					if ( window.fwLeClasses ) { window.fwLeClasses.onOrigins( data.payload ); }
 					break;
 				case 'free-boxes':
 					this.setFreeBoxes( data.payload && data.payload.items );
@@ -3683,9 +3711,14 @@
 			if ( self.$.histBtn ) { act( 'History', '', function () { if ( ! $( 'body' ).hasClass( 'fw-le-history-open' ) ) { self.$.histBtn.trigger( 'click' ); } }, 'revisions versions restore' ); }
 			act( 'Preview', '', function () { self.onPreview(); }, 'view' );
 			act( 'Open in backend builder', '', function () { self.onBackend(); }, 'edit backend classic' );
-			act( 'Device: Desktop', '', function () { self.setDevice( 'desktop' ); }, 'responsive' );
-			act( 'Device: Tablet', '', function () { self.setDevice( 'tablet' ); }, 'responsive' );
-			act( 'Device: Mobile', '', function () { self.setDevice( 'mobile' ); }, 'responsive phone' );
+			// One entry per preview size in the toolbar (Fit, then the fixed frames this site has).
+			var seenDev = {};
+			$( '#fw-le-devices .fw-le-device' ).each( function () {
+				var d = this.getAttribute( 'data-device' ), t = this.getAttribute( 'title' ) || d;
+				if ( seenDev[ d ] ) { return; }
+				seenDev[ d ] = 1;
+				act( 'Device: ' + t, '', function () { self.setDevice( d ); }, 'responsive breakpoint screen size ' + d + ( d === 'mobile' || d === 'landscape' ? ' phone' : '' ) );
+			} );
 			act( 'Toggle wireframe', '', function () { self.toggleWireframe(); }, 'outline structure x-ray skeleton' );
 			act( 'Toggle box model', '', function () { self.toggleBoxModel(); }, 'margin padding devtools inspect spacing' );
 			act( 'Find & replace text', '', function () { self.openFindReplace(); }, 'search swap change copy' );
@@ -5173,21 +5206,52 @@
 		 *  responsive layout. `desktop` fills the canvas; tablet/mobile center a
 		 *  fixed-width frame. After resizing, the canvas selection overlay is stale,
 		 *  so ask the frame to reposition it. */
-		setDevice: function ( device ) {
-			device = ( device === 'tablet' || device === 'mobile' ) ? device : 'desktop';
+		setDevice: function ( device, fromTab ) {
+			var $btns = $( '#fw-le-devices .fw-le-device' );
+			var $btn  = $btns.filter( '[data-device="' + device + '"]' );
+			if ( ! $btn.length ) { device = 'desktop'; $btn = $btns.filter( '[data-device="desktop"]' ); }
+			var width = parseInt( $btn.attr( 'data-width' ), 10 ) || 0; // 0 = Fit (fills the canvas)
 			this.device = device;
 			$( 'body' )
-				.removeClass( 'fw-le-device-desktop fw-le-device-tablet fw-le-device-mobile' )
-				.addClass( 'fw-le-device-' + device );
-			$( '#fw-le-devices .fw-le-device' ).each( function () {
+				.removeClass( function ( i, c ) { return ( c.match( /fw-le-device-\S+/g ) || [] ).join( ' ' ); } )
+				.addClass( 'fw-le-device-' + device + ( width ? ' fw-le-device-fixed' : '' ) );
+			$btns.each( function () {
 				this.classList.toggle( 'is-active', this.getAttribute( 'data-device' ) === device );
+				if ( this.classList.contains( 'fw-le-device--menu' ) ) { this.setAttribute( 'aria-checked', this.getAttribute( 'data-device' ) === device ? 'true' : 'false' ); }
 			} );
+			// The menu toggle lights up when the size shown is one only the menu has (Large, Wide, Full HD …).
+			$( '.fw-le-devices__toggle' ).toggleClass( 'is-active', ! $btns.filter( ':not(.fw-le-device--menu)' ).filter( '[data-device="' + device + '"]' ).length );
+			var frame = this.$.frame && this.$.frame[ 0 ];
+			if ( frame ) { frame.style.width = width ? width + 'px' : ''; }
+			// A frame wider than the canvas (Large / Wide / Full HD on a small screen) is zoomed to fit; Fit is 100%.
+			var self = this;
+			if ( width ) { window.setTimeout( function () { self.fitZoom(); }, 30 ); } else { this.setZoom( 1 ); }
 			// Tell the canvas which device is previewed so the Hide/Show eye + the
 			// dimming of hidden items track the current breakpoint.
 			this.toFrame( 'set-device', { device: device } );
+			// The options panel's device tabs follow the previewed size (a tab click passes its own tab).
+			window.setTimeout( function () { self.syncDeviceTabs( fromTab ); }, width ? 60 : 300 );
 			// The iframe transition settles after ~250ms; nudge the overlay then.
-			var self = this;
 			window.setTimeout( function () { self.toFrame( 'reflow', {} ); }, 280 );
+		},
+
+		deviceMenu: function ( open ) {
+			$( '.fw-le-devices__menu' ).prop( 'hidden', ! open );
+			$( '.fw-le-devices__toggle' ).attr( 'aria-expanded', open ? 'true' : 'false' );
+		},
+
+		/** The tier a device shows: a fixed frame's own, or for Fit the one its real width falls in. */
+		deviceTab: function () {
+			if ( DEVICE_TAB[ this.device ] ) { return DEVICE_TAB[ this.device ]; }
+			var frame = this.$.frame && this.$.frame[ 0 ], w = frame ? frame.offsetWidth : window.innerWidth, tier = 'base';
+			var bps = ( cfg && cfg.breakpoints ) || [];
+			bps.forEach( function ( b ) { if ( w >= b.min ) { tier = b.key; } } );
+			return TIER_TO_TAB[ tier ] || 'lg';
+		},
+		syncDeviceTabs: function ( fromTab ) {
+			var tab = ( typeof fromTab === 'string' && fromTab ) ? fromTab : this.deviceTab();
+			window.fwPbDevice = tab;
+			if ( window.fwEvents && typeof window.fwEvents.trigger === 'function' ) { window.fwEvents.trigger( 'fw:builder:device-preview', tab ); }
 		}
 	};
 
