@@ -83,8 +83,6 @@ class FW_Extension_Live_Editor extends FW_Extension {
 		// Working together (roadmap 7i): comments pinned to elements, presence, staging copies.
 		require_once dirname( __FILE__ ) . '/includes/class-fw-le-collab.php';
 		FW_LE_Collab::init( $this );
-		require_once dirname( __FILE__ ) . '/includes/class-fw-le-classes.php';
-		FW_LE_Classes::init();
 		require_once dirname( __FILE__ ) . '/includes/class-fw-le-checklist.php';
 		FW_LE_Checklist::init();
 
@@ -849,17 +847,6 @@ class FW_Extension_Live_Editor extends FW_Extension {
 				fw_min_uri( $this->get_declared_URI( '/static/js/live-editor-checklist.js' ) ),
 				array( 'fw-live-editor' ),
 				$this->asset_ver( '/static/js/live-editor-checklist.js' ),
-				true
-			);
-		}
-
-		// Classes panel (roadmap 8f): named styles on the selected element, edited live; extends fwLiveEditor.
-		if ( function_exists( 'unysonplus_get_style_classes' ) ) {
-			wp_enqueue_script(
-				'fw-live-editor-classes',
-				fw_min_uri( $this->get_declared_URI( '/static/js/live-editor-classes.js' ) ),
-				array( 'fw-live-editor' ),
-				$this->asset_ver( '/static/js/live-editor-classes.js' ),
 				true
 			);
 		}
