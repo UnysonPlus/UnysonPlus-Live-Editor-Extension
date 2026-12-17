@@ -179,6 +179,12 @@
 			}
 			return;
 		}
+		// A background tab beats every 30 s instead of every 8 s: still inside
+		// the server's 45 s presence window, so others keep seeing this person
+		// (who may have unsaved changes). Shown again, it beats at once.
+		var now = Date.now();
+		if ( document.hidden && S.lastPulse && now - S.lastPulse < 30000 ) { return; }
+		S.lastPulse = now;
 		call( 'pulse', data ).then( function ( d ) {
 			S.others = d.others || [];
 			presence();
@@ -308,5 +314,6 @@
 	load();
 	pulse();
 	S.timer = setInterval( pulse, C.interval || 8000 );
+	document.addEventListener( 'visibilitychange', function () { if ( ! document.hidden ) { pulse(); } } );
 	window.addEventListener( 'pagehide', function () { pulse( true ); } );
 }( window.jQuery ) );

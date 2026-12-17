@@ -622,6 +622,7 @@
 					break;
 				case 'hover-item':
 					this.highlightHoverRow( data.payload && data.payload.id );
+					this.prefetchEditor( data.payload && data.payload.id );
 					break;
 				case 'toggle-hidden':
 					this.setItemHidden( data.payload );
@@ -3547,14 +3548,48 @@
 			} )();
 		},
 
+		/** An element type's option definitions. They never change while the
+		 *  editor is open, so each type is fetched once (and a request already
+		 *  on its way is shared) instead of once per opening. */
 		fetchOptions: function ( tag, cb ) {
-			this.ajax( cfg.actions.itemOptions, { tag: tag }, function ( resp ) {
-				if ( resp && resp.success && resp.data && resp.data.options ) {
-					cb( resp.data.options, resp.data.popup_size || '' );
-				} else {
-					window.console && console.error( '[fw-le-shell] options load failed', resp );
-				}
-			} );
+			var cache = this._optionsCache || ( this._optionsCache = {} );
+
+			if ( ! cache[ tag ] ) {
+				var d = $.Deferred();
+				cache[ tag ] = d;
+				this.ajax( cfg.actions.itemOptions, { tag: tag }, function ( resp ) {
+					if ( resp && resp.success && resp.data && resp.data.options ) {
+						d.resolve( resp.data.options, resp.data.popup_size || '' );
+					} else {
+						delete cache[ tag ];
+						d.reject();
+						window.console && console.error( '[fw-le-shell] options load failed', resp );
+					}
+				} );
+				d.fail( function () { delete cache[ tag ]; } );
+				// ajax() only reports a network failure to the console: forget the
+				// entry after a while so a later attempt can retry.
+				window.setTimeout( function () { if ( d.state() === 'pending' ) { delete cache[ tag ]; } }, 30000 );
+			}
+
+			if ( cb ) { cache[ tag ].done( cb ); }
+			return cache[ tag ];
+		},
+
+		/** The pointer rests on an element in the canvas: fetch its option
+		 *  definitions and build its settings panel in the background, so a
+		 *  click opens it without waiting on the server. */
+		prefetchEditor: function ( id ) {
+			var self = this;
+			window.clearTimeout( this._prefetchTimer );
+			if ( ! id ) { return; }
+			this._prefetchTimer = window.setTimeout( function () {
+				var node = self.nodeOf( id );
+				if ( ! node || typeof fw === 'undefined' || ! fw.options || ! fw.options.fetchHtml || ! fw.options.fetchHtml.prefetch ) { return; }
+				self.fetchOptions( tagFor( node ), function ( options ) {
+					fw.options.fetchHtml.prefetch( options, node.atts || {}, { remote_tabs: true } );
+				} );
+			}, 200 );
 		},
 
 		renderItem: function ( id ) {
@@ -3564,7 +3599,16 @@
 
 			window.clearTimeout( this.renderTimers[ id ] );
 			this.renderTimers[ id ] = window.setTimeout( function () {
-				self.ajax( cfg.actions.renderItem, { item: JSON.stringify( node ) }, function ( resp ) {
+				// Only the newest render of an element may land: abort the one
+				// still on its way (its server work is wasted anyway), and ignore
+				// any older answer that arrives late, so the canvas never steps
+				// back to an earlier state of the element.
+				var xhrs = self._renderXhr || ( self._renderXhr = {} ),
+					seqs = self._renderSeq || ( self._renderSeq = {} ),
+					seq  = seqs[ id ] = ( seqs[ id ] || 0 ) + 1;
+				if ( xhrs[ id ] && xhrs[ id ].readyState !== 4 ) { try { xhrs[ id ].abort(); } catch ( e ) {} }
+				xhrs[ id ] = self.ajax( cfg.actions.renderItem, { item: JSON.stringify( node ) }, function ( resp ) {
+					if ( seq !== seqs[ id ] ) { return; }
 					if ( resp && resp.success && resp.data && typeof resp.data.html === 'string' ) {
 						self.toFrame( 'replace', { id: id, html: resp.data.html, styles: resp.data.styles } );
 					} else {
@@ -3575,11 +3619,12 @@
 		},
 
 		ajax: function ( action, data, cb ) {
-			$.post( cfg.ajaxUrl, $.extend( {
+			return $.post( cfg.ajaxUrl, $.extend( {
 				action:  action,
 				post_id: cfg.postId,
 				nonce:   cfg.nonce
-			}, data ) ).done( cb ).fail( function ( xhr ) {
+			}, data ) ).done( cb ).fail( function ( xhr, status ) {
+				if ( status === 'abort' ) { return; }
 				window.console && console.error( '[fw-le-shell] ajax error', action, xhr && xhr.status );
 			} );
 		},
@@ -5213,7 +5258,7 @@
 			var width = parseInt( $btn.attr( 'data-width' ), 10 ) || 0; // 0 = Fit (fills the canvas)
 			this.device = device;
 			$( 'body' )
-				.removeClass( function ( i, c ) { return ( c.match( /fw-le-device-\S+/g ) || [] ).join( ' ' ); } )
+				.removeClass( function ( i, c ) { return ( c.match( /\bfw-le-device-\S+/g ) || [] ).join( ' ' ); } )
 				.addClass( 'fw-le-device-' + device + ( width ? ' fw-le-device-fixed' : '' ) );
 			$btns.each( function () {
 				this.classList.toggle( 'is-active', this.getAttribute( 'data-device' ) === device );
